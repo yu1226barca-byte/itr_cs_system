@@ -4379,7 +4379,8 @@
       if (p.method === "現金販売") return num(p.baseAmount);
       const monthly = num(p.monthly);
       const rate = num(p.rate);
-      if (monthly && rate) return roundDown100(monthly / (rate / 100));
+      // 17000÷1.70% が 999999.99… になり 999,900 へ切り捨てられないよう、1/1000円で丸めてから100円未満を切り捨てる
+      if (monthly && rate) return roundDown100(Math.round(monthly / (rate / 100) * 1000) / 1000);
       return num(p.baseAmount);
     }
 

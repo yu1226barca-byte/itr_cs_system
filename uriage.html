@@ -633,7 +633,7 @@ function ledgerBaseAmount(f, purchase){
   const p = purchase || {};
   if (p.method === "現金販売") return num(p.baseAmount);
   const monthly = num(p.monthly), rate = num(p.rate);
-  if (monthly && rate) return Math.floor(monthly/(rate/100)/100)*100;
+  if (monthly && rate) return Math.floor(Math.round(monthly/(rate/100)*1000)/1000/100)*100; // 浮動小数の誤差で100円少なくならないよう丸めてから
   return num(p.baseAmount);
 }
 let importCandidates = [];

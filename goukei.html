@@ -203,7 +203,7 @@
       const p = r.purchase || {};
       if (p.method === "現金販売") return num(p.baseAmount);
       const m = num(p.monthly), rate = num(p.rate);
-      if (m && rate) return roundDown100(m / (rate / 100));
+      if (m && rate) return roundDown100(Math.round(m / (rate / 100) * 1000) / 1000); // 浮動小数の誤差で100円少なくならないよう丸めてから
       return num(p.baseAmount);
     }
     function calcGross(r) { return roundDown100(calcBaseAmount(r) - calcItemTotal(r)); }
