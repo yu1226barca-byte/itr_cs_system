@@ -2642,6 +2642,10 @@
 
   
     /* v16: ログイン制限・本番運用UI */
+    body.read-only #newRecordBtn, body.read-only #aplusImportBtn, body.read-only #duplicateBtn, body.read-only #csvBtn,
+    body.read-only #uriageSyncBtn, body.read-only #deleteRecordBtn, body.read-only #addItemBtn, body.read-only #resetSeedBtn,
+    body.read-only #addMobileBtn, body.read-only #addExtraFieldBtn, body.read-only #noteSaveBtn, body.read-only #noteTimestampBtn,
+    body.read-only .btn-danger, body.read-only [onclick*="(-1)"] { display: none !important; }
     body.auth-locked {
       overflow: hidden;
     }
@@ -3572,7 +3576,10 @@
 };
 
     const FIRESTORE_COLLECTION = "order_customer_records";
+    // ALLOWED_EMAILS = 編集できる人。それ以外でログインした人は閲覧専用（読めるかどうかは Firestore のルールで決まる。
+    // 閲覧専用の人を足すときは Firebase Authentication でユーザーを作り、Firestore のルールの読み取り許可にメールを足す）
     const ALLOWED_EMAILS = ["yu1226barca@gmail.com"];
+    let READ_ONLY = false;
     let db = null;
     let cloudReady = false;
     let applyingRemote = false;
@@ -3650,7 +3657,7 @@
       applyingRemote = true;
       records = remoteRecords;
       cloudKnownIds = ids;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      if (!READ_ONLY) localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
 
       // クラウドから受信した最新状態を差分基準として記録
       cloudSyncSigs.clear();
@@ -3688,8 +3695,53 @@
     function unlockApp(user) {
       currentUser = user;
       document.body.classList.remove("auth-locked");
-      setAuthStatus(`ログイン中：${user.email}`);
+      setAuthStatus(`ログイン中：${user.email}${READ_ONLY ? "（閲覧のみ）" : ""}`);
       setLoginError("");
+    }
+
+    // 閲覧専用: 入力欄を触れないようにし（検索・絞り込み・納品書・工事日程の画面は除く）、Firestore への書き込みも止める
+    const RO_KEEP = "#loginForm *, .dashboard *, .control-panel *, #searchModal *, #deliveryItemModal *, #calModal *";
+    let roObserver = null;
+    let roGuardInstalled = false;
+    function setReadOnly(on) {
+      READ_ONLY = !!on;
+      document.body.classList.toggle("read-only", READ_ONLY);
+      installReadOnlyGuard();
+      if (READ_ONLY) {
+        applyReadOnlyControls(document.body);
+        if (!roObserver) {
+          roObserver = new MutationObserver(list => {
+            if (!READ_ONLY) return;
+            list.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) applyReadOnlyControls(n); }));
+          });
+          roObserver.observe(document.body, { childList: true, subtree: true });
+        }
+      } else {
+        document.querySelectorAll("[data-ro-disabled]").forEach(el => { el.disabled = false; el.removeAttribute("data-ro-disabled"); });
+      }
+    }
+    function applyReadOnlyControls(root) {
+      const els = root.matches && root.matches("input,select,textarea") ? [root] : [];
+      if (root.querySelectorAll) els.push(...root.querySelectorAll("input,select,textarea"));
+      els.forEach(el => {
+        if (el.disabled || el.matches(RO_KEEP)) return;
+        el.disabled = true;
+        el.setAttribute("data-ro-disabled", "1");
+      });
+    }
+    function installReadOnlyGuard() {
+      if (roGuardInstalled || typeof firebase === "undefined" || !firebase.firestore) return;
+      roGuardInstalled = true;
+      const deny = () => Promise.reject(Object.assign(new Error("閲覧専用のアカウントでは変更できません"), { code: "permission-denied" }));
+      const F = firebase.firestore;
+      [[F.DocumentReference, ["set", "update", "delete"]], [F.CollectionReference, ["add"]], [F.WriteBatch, ["commit"]]].forEach(([C, names]) => {
+        if (!C || !C.prototype) return;
+        names.forEach(n => {
+          const orig = C.prototype[n];
+          if (typeof orig !== "function") return;
+          C.prototype[n] = function () { return READ_ONLY ? deny() : orig.apply(this, arguments); };
+        });
+      });
     }
 
     function lockApp(message = "") {
@@ -3732,12 +3784,7 @@
             return;
           }
 
-          if (!isAllowedEmail(user.email)) {
-            await auth.signOut();
-            lockApp("このメールアドレスは許可されていません。管理者に確認してください。");
-            return;
-          }
-
+          setReadOnly(!isAllowedEmail(user.email));
           unlockApp(user);
           if (!cloudStarted) {
             cloudStarted = true;
@@ -3759,11 +3806,6 @@
           event.preventDefault();
           const email = document.getElementById("loginEmail").value.trim().toLowerCase();
           const password = document.getElementById("loginPassword").value;
-
-          if (!isAllowedEmail(email)) {
-            setLoginError("このメールアドレスは許可リストにありません。");
-            return;
-          }
 
           try {
             setLoginError("ログイン中…");
@@ -3814,14 +3856,14 @@
      const dateFields = new Set(["applicationDate", "inspectionDate", "constructionDate", "contractorBirth", "applicantBirth", "paymentDate", "documentHandoverDate", "reminderDate", "establishedDate"]);
 
     const fieldRows = [
-      [["商流", "route", "select", OPTIONS.routes], ["申込日", "applicationDate", "date"], ["検収日", "inspectionDate", "date"]],
-      [["顧客名", "customerName", "text"], ["工事予定日", "constructionDate", "date"], ["リース会社", "leaseCompany", "select", OPTIONS.leaseCompanies]],
+      [["商流", "route", "select", OPTIONS.routes], ["申込日", "applicationDate", "date"], ["計上月", "bookingMonth", "month"]],   // 計上月: 月間売上管理表へ転記する月（空なら申込日の月）
+      [["顧客名", "customerName", "text"], ["工事予定日", "constructionDate", "date"], ["検収日", "inspectionDate", "date"]],
       [["屋号", "tradeName", "text"], ["設立日", "establishedDate", "date"], ["資本金", "capital", "text"]],
       [["住所", "address", "text"], ["本社番号", "headOfficePhone", "text"], ["失注日", "lostDate", "text"]],
       [["契約者名", "contractorName", "text"], ["契約者連絡先", "contractorPhone", "text"], ["契約者生年月日", "contractorBirth", "date"]],
       [["担当者名", "applicantName", "text"], ["担当者連絡先", "applicantPhone", "text"], ["担当者生年月日", "applicantBirth", "date"]],
       // 申込プラン(plan)は画面から外した（既存データはFirestoreに残る）
-      [["メアド", "email", "text"], ["契約書受渡（発送）日", "documentHandoverDate", "date"], ["計上月", "bookingMonth", "month"]],   // 計上月: 月間売上管理表へ転記する月（空なら申込日の月）
+      [["メアド", "email", "text"], ["契約書受渡（発送）日", "documentHandoverDate", "date"], ["リース会社", "leaseCompany", "select", OPTIONS.leaseCompanies]],
       [["割引", "discount", "text"], ["進捗ステータス", "progressStatus", "select", OPTIONS.progress], ["入金予定日", "paymentDate", "date"]],
       [["リマインダー日", "reminderDate", "date"], ["リマイン内容", "reminderText", "text"], ["", "", "blank"]],
       [["Wi-Fi SSID", "wifiSsid", "text"], ["Wi-Fi パスワード", "wifiPassword", "text"], ["", "", "blank"]]
@@ -4017,6 +4059,7 @@
     }
 
     function saveRecords() {
+      if (READ_ONLY) return;   // 閲覧専用は端末にもクラウドにも保存しない
       if (!applyingRemote) noteLocalEdit();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
       setSaveState((cloudReady ? "同期待ち " : "端末内保存 ") + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }));
@@ -4027,6 +4070,7 @@
     }
 
     function queueCloudSave() {
+      if (READ_ONLY) return;
       clearTimeout(cloudSaveTimer);
       cloudSaveTimer = setTimeout(saveAllRecordsToCloud, 700);
     }
@@ -4038,6 +4082,7 @@
     }
 
     async function saveAllRecordsToCloud() {
+      if (READ_ONLY) return;
       if (!cloudReady || !db || applyingRemote) return;
 
       try {
@@ -4161,7 +4206,8 @@
         if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
         db = firebase.firestore();
 
-        db.enablePersistence({ synchronizeTabs: true }).catch(error => {
+        // 閲覧専用の人の端末にはデータを残さない（オフライン用の保存をしない）
+        if (!READ_ONLY) db.enablePersistence({ synchronizeTabs: true }).catch(error => {
           console.warn("Firestore persistence warning:", error);
         });
 
@@ -4171,7 +4217,7 @@
         unsubscribeCloud = db.collection(FIRESTORE_COLLECTION).onSnapshot(async snapshot => {
           if (snapshot.empty) {
             cloudKnownIds = new Set();
-            await seedCloudIfEmpty();
+            if (!READ_ONLY) await seedCloudIfEmpty();
             return;
           }
 
@@ -4205,6 +4251,10 @@
           applyRemoteRecords(normalized, ids, selectedId);
         }, error => {
           console.error("Firestore listen error:", error);
+          if (error && error.code === "permission-denied" && auth) {
+            auth.signOut().finally(() => lockApp("このアカウントには閲覧の権限がありません。管理者に確認してください。"));
+            return;
+          }
           setSaveState("同期エラー / 端末内保存");
         });
       } catch (error) {
@@ -5913,7 +5963,7 @@ ${wifiHtml}
     document.getElementById("noteModal").addEventListener("click", event => { if (event.target.id === "noteModal") closeNote(); });
 
     window.addEventListener("beforeunload", () => {
-      if (cloudReady && !applyingRemote) {
+      if (cloudReady && !applyingRemote && !READ_ONLY) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
       }
     });
