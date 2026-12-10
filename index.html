@@ -5062,18 +5062,35 @@ ${wifiHtml}
       let cleaned = false;
       const mql = window.matchMedia ? window.matchMedia("print") : null;
       const onMediaChange = (e) => { if (!e.matches) cleanup(); };
+      // iPhone・iPad の Safari は印刷画面を開いた直後に afterprint / print の解除を送ってくる。
+      // それで片付けると、印刷画面がプレビューを作り直した時(用紙・部数を変えた時など)に
+      // 顧客情報のページや1ページ目(お客様控え)だけが写る。iOS では印刷画面を閉じて
+      // 画面に触れた時に片付ける(printing-delivery は印刷の時だけ効くので画面の見た目は変わらない)
+      const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       function cleanup() {
         if (cleaned) return;
         cleaned = true;
         document.body.classList.remove("printing-delivery");
         window.removeEventListener("afterprint", cleanup);
         if (mql && mql.removeEventListener) mql.removeEventListener("change", onMediaChange);
+        document.removeEventListener("pointerdown", cleanup, true);
+        document.removeEventListener("touchstart", cleanup, true);
       }
-      window.addEventListener("afterprint", cleanup);
-      // afterprint が飛ばない環境(一部のSafari等)向けのフォールバック
-      if (mql && mql.addEventListener) mql.addEventListener("change", onMediaChange);
-      // どちらも来なかった場合に印刷レイアウトのまま固まらないための保険
-      setTimeout(cleanup, 60000);
+      if (isIOS) {
+        // 納品書を印刷するボタンを押した指の動きで片付けないよう、少し待ってから見張る
+        setTimeout(() => {
+          if (cleaned) return;
+          document.addEventListener("pointerdown", cleanup, true);
+          document.addEventListener("touchstart", cleanup, true);
+        }, 500);
+      } else {
+        window.addEventListener("afterprint", cleanup);
+        // afterprint が飛ばない環境向けのフォールバック
+        if (mql && mql.addEventListener) mql.addEventListener("change", onMediaChange);
+        // どちらも来なかった場合に印刷レイアウトのまま固まらないための保険
+        setTimeout(cleanup, 60000);
+      }
 
       // 社判画像の読み込み前に印刷するとレイアウトが崩れるので待ってから呼ぶ
       const imgs = Array.from(area.querySelectorAll("img"));
@@ -5801,7 +5818,7 @@ ${wifiHtml}
         saveRecords();
         renderRecord();
       }
-      if (target.id === "printBtn") window.print();
+      if (target.id === "printBtn") { document.body.classList.remove("printing-delivery"); window.print(); }
       if (target.id === "deliveryPdfBtn" || target.id === "deliveryPdfBtnInline") openDeliveryItemPicker();
       if (target.id === "calendarBtn" || target.id === "calendarBtnInline") openConstructionCalendar();
       if (target.id === "resetSeedBtn") {
