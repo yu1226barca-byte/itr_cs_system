@@ -5097,12 +5097,14 @@ ${wifiHtml}
           padding: 0 !important; margin: 0 auto !important; box-sizing: border-box;
           break-after: auto !important; page-break-after: auto !important; }
         @media screen { .dn-sheet { margin-bottom: 16px; outline: 1px solid #e5e7eb; } }
+        .dn-ver { align-self: center; font-size: 12px; color: #64748b; }
         @media print { .dn-tab-bar { display: none !important; } }`;
       doc.head.appendChild(style);
       doc.body.className = "printing-delivery";
       const bar = doc.createElement("div");
       bar.className = "dn-tab-bar";
-      bar.innerHTML = `<button type="button" data-dn-print>印刷する</button><button type="button" data-dn-close>閉じる</button>`;
+      // 版の番号(iPhone が古いページを覚えていないか確かめるため。印刷には出ない)
+      bar.innerHTML = `<button type="button" data-dn-print>印刷する</button><button type="button" data-dn-close>閉じる</button><span class="dn-ver">印刷用 v5</span>`;
       doc.body.appendChild(bar);
       const area = doc.createElement("div");
       area.className = "delivery-print-area";
