@@ -5089,8 +5089,9 @@ ${wifiHtml}
            幅100%だと印刷の時だけ折り返しが増えて画面で測った高さより高くなる。
            1部ずつを決まった大きさの枠に入れ、中の納品書も幅を決めて組む。
            iPhone の印刷で使える範囲は A4 でおよそ高さ255mmしかなかった(2026-12-11 オズハウスで、262mmの枠が
-           下の行だけ次のページにこぼれた)ので、枠は 170mm×240mm にする(幅が決まっているので画面と印刷で折り返しが同じになる) */
-        .dn-sheet { width: 170mm; height: 240mm; overflow: hidden; margin: 0 auto;
+           下の行だけ次のページにこぼれた)。枠の高さを決めると印刷範囲より高い時に空の部分が
+           次のページに送られて白紙が入った(240mm)ので、高さは中身に合わせ、中身を235mmの97%まで縮める(幅が決まっているので画面と印刷で折り返しが同じになる) */
+        .dn-sheet { width: 170mm; max-height: 235mm; overflow: hidden; margin: 0 auto;
           break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; }
         .dn-sheet:last-child { break-after: auto; page-break-after: auto; }
         body.printing-delivery .dn-sheet .delivery-note { width: 170mm !important; min-height: auto !important;
@@ -5104,7 +5105,7 @@ ${wifiHtml}
       const bar = doc.createElement("div");
       bar.className = "dn-tab-bar";
       // 版の番号(iPhone が古いページを覚えていないか確かめるため。印刷には出ない)
-      bar.innerHTML = `<button type="button" data-dn-print>印刷する</button><button type="button" data-dn-close>閉じる</button><span class="dn-ver">印刷用 v5</span>`;
+      bar.innerHTML = `<button type="button" data-dn-print>印刷する</button><button type="button" data-dn-close>閉じる</button><span class="dn-ver">印刷用 v6</span>`;
       doc.body.appendChild(bar);
       const area = doc.createElement("div");
       area.className = "delivery-print-area";
@@ -5119,15 +5120,15 @@ ${wifiHtml}
       bar.querySelector("[data-dn-print]").addEventListener("click", () => win.print());
       bar.querySelector("[data-dn-close]").addEventListener("click", () => win.close());
       // 型番が長い明細が多いと1部がA4 1枚に収まらず2枚にはみ出す(お客様控え・弊社控えで4ページ)。
-      // 1部の高さが枠の高さ(240mm)を超える時は、その1部を縮めて枠に収める
+      // 1部の高さが235mmの97%を超える時は、その1部を縮めて枠に収める
       const fitCopies = () => {
-        const pageH = 240 * 96 / 25.4; // 240mm を CSS の px にしたもの(約907px)
+        const pageH = 235 * 96 / 25.4; // 235mm を CSS の px にしたもの(約888px)
         area.querySelectorAll(".delivery-copy-page").forEach(art => {
           art.style.zoom = "";
           delete art.dataset.dnZoom;
           const h = art.offsetHeight;
-          if (h > pageH) {
-            const z = Math.floor(pageH * 0.98 / h * 1000) / 1000; // 少し余裕をみる
+          if (h > pageH * 0.97) {
+            const z = Math.floor(pageH * 0.97 / h * 1000) / 1000; // 少し余裕をみる
             art.style.zoom = String(z);
             art.dataset.dnZoom = String(z);
           }
