@@ -5087,7 +5087,8 @@ ${wifiHtml}
         .dn-tab-bar button { font-size: 16px; padding: 10px 22px; border-radius: 10px; border: 1px solid #94a3b8; background: #f1f5f9; }
         .dn-tab-bar button[data-dn-print] { background: #111827; color: #fff; border-color: #111827; }
         .delivery-copy-page { break-inside: avoid; page-break-inside: avoid; }
-        @media screen { .delivery-note { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.15); } }
+        /* 画面でも印刷と同じ幅(A4から余白8mmを除いた194mm)で組み、1部の高さを測れるようにする */
+        @media screen { .delivery-note { width: 194mm !important; min-height: auto !important; padding: 0 !important; margin: 0 auto 16px !important; box-sizing: border-box; } }
         @media print { .dn-tab-bar { display: none !important; } }`;
       doc.head.appendChild(style);
       doc.body.className = "printing-delivery";
@@ -5101,11 +5102,29 @@ ${wifiHtml}
       doc.body.appendChild(area);
       bar.querySelector("[data-dn-print]").addEventListener("click", () => win.print());
       bar.querySelector("[data-dn-close]").addEventListener("click", () => win.close());
+      // 型番が長い明細が多いと1部がA4 1枚に収まらず2枚にはみ出す(お客様控え・弊社控えで4ページ)。
+      // 1部の高さが用紙の高さ(297mm−上下の余白16mm=281mm)を超える時は、その1部を縮めて1枚に収める
+      const fitCopies = () => {
+        const pageH = 281 * 96 / 25.4; // 281mm を CSS の px にしたもの(約1062px)
+        area.querySelectorAll(".delivery-copy-page").forEach(art => {
+          art.style.zoom = "";
+          delete art.dataset.dnZoom;
+          const h = art.offsetHeight;
+          if (h > pageH) {
+            const z = Math.floor(pageH * 0.95 / h * 1000) / 1000; // プリンターの余白が8mmより広い時のために余裕をみる
+            art.style.zoom = String(z);
+            art.dataset.dnZoom = String(z);
+          }
+        });
+      };
       const imgs = Array.from(area.querySelectorAll("img"));
       Promise.all(imgs.map(img => img.complete ? null : new Promise(res => {
         img.addEventListener("load", res, { once: true });
         img.addEventListener("error", res, { once: true });
-      }))).then(() => setTimeout(() => { try { win.focus(); win.print(); } catch (e) { /* 「印刷する」で印刷できる */ } }, 300));
+      }))).then(() => setTimeout(() => {
+        fitCopies();
+        try { win.focus(); win.print(); } catch (e) { /* 「印刷する」で印刷できる */ }
+      }, 300));
     }
 
     function createDeliveryPdf(selectedItems, opts) {
