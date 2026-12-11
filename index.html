@@ -5041,6 +5041,73 @@ ${wifiHtml}
       createDeliveryPdf(picked.length ? picked : null, opts);
     }
 
+    // iPhone・iPad で納品書を印刷するとき、アプリの画面と同じページで印刷すると、
+    // スマホ用の書式(文字の大きさ・幅)が混ざって1ページ目がはみ出し、弊社控えが出ない。
+    // 納品書だけを入れた別のタブを開き、納品書の書式だけを写してそこで印刷する
+    function isIOSDevice_() {
+      return /iP(hone|ad|od)/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    }
+    // このページの書式のうち納品書のもの(画面用と印刷用)だけを取り出す。スマホ幅用の書式は入れない
+    function deliveryCssText_() {
+      const out = [];
+      const pick = (rules, wrap) => {
+        Array.from(rules || []).forEach(rule => {
+          if (rule.selectorText !== undefined) {
+            if (/delivery/.test(rule.selectorText)) out.push(wrap ? `@media print { ${rule.cssText} }` : rule.cssText);
+          } else if (rule.media && rule.cssRules) {
+            const m = String(rule.media.mediaText || "");
+            if (/^\s*print\s*$/i.test(m)) pick(rule.cssRules, true);
+          }
+        });
+      };
+      Array.from(document.styleSheets || []).forEach(sheet => {
+        try { pick(sheet.cssRules, false); } catch (e) { /* 読めない外部の書式は飛ばす */ }
+      });
+      return out.join("\n");
+    }
+    function printDeliveryInNewTab_(win, html, title) {
+      const doc = win.document;
+      doc.open();
+      doc.write("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>");
+      doc.close();
+      doc.title = title || "納品書";
+      const meta = doc.createElement("meta");
+      meta.name = "viewport";
+      meta.content = "width=800";
+      doc.head.appendChild(meta);
+      const style = doc.createElement("style");
+      style.textContent = deliveryCssText_() + `
+        @page { size: A4 portrait; margin: 8mm; }
+        html, body { margin: 0; padding: 0; background: #fff; color: #111827;
+          font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Arial, sans-serif;
+          -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        .delivery-print-area { display: block !important; }
+        .dn-tab-bar { display: flex; gap: 10px; justify-content: center; padding: 12px; }
+        .dn-tab-bar button { font-size: 16px; padding: 10px 22px; border-radius: 10px; border: 1px solid #94a3b8; background: #f1f5f9; }
+        .dn-tab-bar button[data-dn-print] { background: #111827; color: #fff; border-color: #111827; }
+        .delivery-copy-page { break-inside: avoid; page-break-inside: avoid; }
+        @media screen { .delivery-note { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.15); } }
+        @media print { .dn-tab-bar { display: none !important; } }`;
+      doc.head.appendChild(style);
+      doc.body.className = "printing-delivery";
+      const bar = doc.createElement("div");
+      bar.className = "dn-tab-bar";
+      bar.innerHTML = `<button type="button" data-dn-print>印刷する</button><button type="button" data-dn-close>閉じる</button>`;
+      doc.body.appendChild(bar);
+      const area = doc.createElement("div");
+      area.className = "delivery-print-area";
+      area.innerHTML = html;
+      doc.body.appendChild(area);
+      bar.querySelector("[data-dn-print]").addEventListener("click", () => win.print());
+      bar.querySelector("[data-dn-close]").addEventListener("click", () => win.close());
+      const imgs = Array.from(area.querySelectorAll("img"));
+      Promise.all(imgs.map(img => img.complete ? null : new Promise(res => {
+        img.addEventListener("load", res, { once: true });
+        img.addEventListener("error", res, { once: true });
+      }))).then(() => setTimeout(() => { try { win.focus(); win.print(); } catch (e) { /* 「印刷する」で印刷できる */ } }, 300));
+    }
+
     function createDeliveryPdf(selectedItems, opts) {
       const record = currentRecord();
       if (!record) {
@@ -5050,8 +5117,20 @@ ${wifiHtml}
 
       recalcView();
 
+      const html = buildDeliveryNoteHtml(record, selectedItems, opts);
+      // iPhone・iPad は納品書だけの別タブで印刷する(ボタンを押した流れの中で開かないと止められる)
+      if (isIOSDevice_()) {
+        const win = window.open("", "_blank");
+        if (win) {
+          const f = record.fields || {};
+          printDeliveryInNewTab_(win, html, "納品書 " + (opts && opts.name || f.customerName || ""));
+          return;
+        }
+        // タブを開けなかった(ポップアップを止める設定など)時は今までどおりこのページで印刷する
+      }
+
       const area = document.getElementById("deliveryPrintArea");
-      area.innerHTML = buildDeliveryNoteHtml(record, selectedItems, opts);
+      area.innerHTML = html;
 
       document.body.classList.add("printing-delivery");
 
@@ -5066,8 +5145,7 @@ ${wifiHtml}
       // それで片付けると、印刷画面がプレビューを作り直した時(用紙・部数を変えた時など)に
       // 顧客情報のページや1ページ目(お客様控え)だけが写る。iOS では印刷画面を閉じて
       // 画面に触れた時に片付ける(printing-delivery は印刷の時だけ効くので画面の見た目は変わらない)
-      const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const isIOS = isIOSDevice_();
       function cleanup() {
         if (cleaned) return;
         cleaned = true;
